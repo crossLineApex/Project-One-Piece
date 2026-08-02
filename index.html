@@ -3,10 +3,81 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>One Piece</title>
+    <title>One Piece - explore the globe</title>
     <link rel="stylesheet" href="style.css">
   </head>
   <body>
+    <div id="loader">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="100%" height="100%">
+        <defs>
+          <filter id="needleShadow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="3" dy="5" stdDeviation="4" flood-color="#053333" flood-opacity="0.6"/>
+          </filter>
+          <filter id="glassGlow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="12" />
+          </filter>
+          <radialGradient id="woodOuter" cx="50%" cy="50%" r="50%" fx="35%" fy="35%">
+            <stop offset="0%" stop-color="#f2cf9d" />
+            <stop offset="40%" stop-color="#e3b274" />
+            <stop offset="75%" stop-color="#c98e49" />
+            <stop offset="88%" stop-color="#a66a2b" />
+            <stop offset="97%" stop-color="#734313" />
+            <stop offset="100%" stop-color="#402203" />
+          </radialGradient>
+          <radialGradient id="woodInnerRim" cx="50%" cy="50%" r="50%">
+            <stop offset="90%" stop-color="#e3b274" stop-opacity="0" />
+            <stop offset="96%" stop-color="#8c531d" stop-opacity="0.8" />
+            <stop offset="100%" stop-color="#402203" stop-opacity="1" />
+          </radialGradient>
+          <radialGradient id="dialTeal" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#3cc7c7" />
+            <stop offset="60%" stop-color="#22a1a1" />
+            <stop offset="85%" stop-color="#147575" />
+            <stop offset="100%" stop-color="#0b4242" />
+          </radialGradient>
+          <linearGradient id="glass3D" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.4" />
+            <stop offset="30%" stop-color="#ffffff" stop-opacity="0.05" />
+            <stop offset="70%" stop-color="#002b2b" stop-opacity="0.2" />
+            <stop offset="100%" stop-color="#001111" stop-opacity="0.6" />
+          </linearGradient>
+        </defs>
+
+        <!-- Outer Casing -->
+        <circle cx="300" cy="300" r="285" fill="url(#woodOuter)" />
+        <circle cx="300" cy="300" r="270" fill="none" stroke="#be833f" stroke-width="1.5" opacity="0.4" />
+        <circle cx="300" cy="300" r="250" fill="none" stroke="#be833f" stroke-width="1" opacity="0.3" />
+        <circle cx="300" cy="300" r="230" fill="none" stroke="#a66a2b" stroke-width="2" opacity="0.3" />
+        <circle cx="300" cy="300" r="282" fill="none" stroke="#fff" stroke-width="1.5" opacity="0.3" />
+        <circle cx="300" cy="300" r="225" fill="url(#woodInnerRim)" />
+        <circle cx="300" cy="300" r="224" fill="none" stroke="#261402" stroke-width="3" />
+
+        <!-- Teal Face -->
+        <circle cx="300" cy="300" r="221" fill="#114f4f" />
+        <circle cx="300" cy="300" r="216" fill="url(#dialTeal)" />
+        <path d="M 92 300 A 208 208 0 0 0 508 300 A 214 214 0 0 1 92 300 Z" fill="#052e2e" opacity="0.6" />
+        <path d="M 115 330 A 185 185 0 0 0 485 330 A 200 200 0 0 1 115 330 Z" fill="#021f1f" opacity="0.5" />
+        <path d="M 145 370 A 155 155 0 0 0 455 370 A 175 175 0 0 1 145 370 Z" fill="#001414" opacity="0.4" />
+        <circle cx="300" cy="300" r="175" fill="none" stroke="#4be3e3" stroke-width="1.5" opacity="0.15" />
+
+        <!-- ANIMATED NEEDLE -->
+        <g id="compassNeedle" filter="url(#needleShadow)">
+          <path d="M 300 300 L 264 300 L 300 80 Z" fill="#d62424" stroke="#000000" stroke-width="2.5" stroke-linejoin="round" />
+          <path d="M 300 300 L 336 300 L 300 80 Z" fill="#b01313" stroke="#000000" stroke-width="2.5" stroke-linejoin="round" />
+          <path d="M 300 300 L 264 300 L 300 520 Z" fill="#ffffff" stroke="#000000" stroke-width="2.5" stroke-linejoin="round" />
+          <path d="M 300 300 L 336 300 L 300 520 Z" fill="#e0e0e0" stroke="#000000" stroke-width="2.5" stroke-linejoin="round" />
+          <circle cx="300" cy="300" r="16" fill="#ffffff" stroke="#000000" stroke-width="3" />
+        </g>
+
+        <!-- Glass Highlights -->
+        <circle cx="300" cy="300" r="216" fill="url(#glass3D)" pointer-events="none" />
+        <ellipse cx="205" cy="185" rx="85" ry="45" transform="rotate(-33 205 185)" fill="#ffffff" opacity="0.65" filter="url(#glassGlow)" pointer-events="none" />
+        <ellipse cx="195" cy="175" rx="60" ry="28" transform="rotate(-33 195 175)" fill="#ffffff" opacity="0.45" filter="url(#glassGlow)" pointer-events="none" />
+        <path d="M 96 220 A 216 216 0 0 1 420 120" fill="none" stroke="#ffffff" stroke-width="2.5" opacity="0.45" pointer-events="none" />
+        <path d="M 88 260 A 216 216 0 0 1 300 84" fill="none" stroke="#ffffff" stroke-width="1.5" opacity="0.3" pointer-events="none" />
+        <path d="M 180 485 A 216 216 0 0 0 504 260" fill="none" stroke="#6bf2f2" stroke-width="2" opacity="0.25" pointer-events="none" />
+      </svg>
+    </div>
     <div id="app"></div>
     <script type="module" src="/main.js"></script>
   </body>

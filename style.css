@@ -6,3 +6,48 @@ body {
 canvas {
   display: block;
 }
+
+/* Full-screen Loader Container */
+#loader {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: #0b1111; /* Sleek dark background matching the dial */
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 9999; /* Keeps it strictly above the Three.js canvas */
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.6s ease, visibility 0.6s ease;
+}
+
+/* Sizing the Compass Loader */
+#loader svg {
+  width: 180px; 
+  height: 180px;
+}
+
+/* Spin the Needle around the exact center of the 600x600 viewBox */
+#compassNeedle {
+  transform-origin: 300px 300px;
+  animation: spinCompass 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Keyframes for a smooth continuous spin */
+@keyframes spinCompass {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+/* Smooth Fade Out Class controlled by JS */
+#loader.fade-out {
+  opacity: 0;
+  visibility: hidden;
+}
