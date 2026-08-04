@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { islandDatabase } from './globeDatabase.js'; 
+import { cleanMeshName } from './common.js'; 
+import { openCardOverlay } from './overlay.js';
 
 // --- INITIALIZATION ---
 const scene = new THREE.Scene();
@@ -15,9 +18,9 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace; 
 document.body.appendChild(renderer.domElement);
 
-// --- ANIMATION & MODEL STATE (OPTIMIZATION) ---
-let globeModel = null; // Top-level reference for zero-overhead animation access
-const clock = new THREE.Clock(); // Provides frame-rate independent delta time
+// --- ANIMATION & MODEL STATE ---
+let globeModel = null; 
+const clock = new THREE.Clock(); 
 
 // --- LIGHTING ---
 const ambientLight = new THREE.AmbientLight(0xfffbee, 1.2);
@@ -28,65 +31,45 @@ sunLight.position.set(6, 5, 5);
 scene.add(sunLight);
 
 const fillLight = new THREE.DirectionalLight(0xe2f0ff, 1.0); 
-fillLight.position.set(-6, 2, -5); // Positioned opposite to the sunLight
+fillLight.position.set(-6, 2, -5); 
 scene.add(fillLight);
 
 // --- INTERACTION ---
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+controls.maxDistance = 7; 
+controls.minDistance = 1.15; 
 
-//zoom controls
-controls.maxDistance = 7; // Limit how far the camera can zoom out
-controls.minDistance = 1.15; // Limit how close the camera can zoom in
-
-// --- RAYCASTING & ISLAND METADATA ---
+// --- RAYCASTING ---
 const raycaster = new THREE.Raycaster();
 const mouse = new THREE.Vector2();
-
-// Database mapping Blender mesh names to UI card information
-const islandDatabase = {
-  'elbaph-isl': {
-    title: 'Elbaf',
-    sea: 'New World',
-    description: 'The legendary kingdom of giants known for its sacred tree, Warland culture, and immense warrior heritage.'
-  }
-  // You can add more islands here in the future!
-  // 'alabasta-isl': { title: 'Alabasta', ... }
-};
 
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
 
-// --- LOAD GLOBE & HANDLE LOADER HIDING ---
+// --- LOAD GLOBE ---
 const loader = new GLTFLoader();
 loader.setDRACOLoader(dracoLoader);
 
-// Grab the DOM reference to your loader
 const loaderElement = document.getElementById('loader');
 
 loader.load(
   '/one-piece-cmprss-4.glb', 
   (gltf) => {
-    globeModel = gltf.scene; // Store reference once loaded
+    globeModel = gltf.scene; 
     scene.add(globeModel);
-    console.log('Globe loaded successfully');
+    // console.log('Globe loaded successfully');
 
-    // Dismiss the loader screen smoothly
     if (loaderElement) {
       loaderElement.classList.add('fade-out');
-      
-      // Clean up DOM after the CSS transition finishes
-      setTimeout(() => {
-        loaderElement.remove();
-      }, 600); 
+      setTimeout(() => loaderElement.remove(), 600); 
     }
   },
   (xhr) => {
-    console.log(`Loading: ${Math.round((xhr.loaded / xhr.total) * 100)}%`);
+    // console.log(`Loading: ${Math.round((xhr.loaded / xhr.total) * 100)}%`);
   },
   (error) => {
-    console.error('An error happened while loading the model:', error);
-    // Optional: Keep it spinning or add a fail state visual here
+    // console.error('An error happened while loading the model:', error);
   }
 );
 
@@ -94,32 +77,197 @@ loader.load(
 function handleSelect(clientX, clientY) {
   if (!globeModel) return;
 
-  // 1. Convert screen tap coordinates to Normalized Device Coordinates (-1 to +1)
   const rect = renderer.domElement.getBoundingClientRect();
   mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
   mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
-  // 2. Cast ray from camera into the 3D scene
   raycaster.setFromCamera(mouse, camera);
-
-  // 3. Detect intersections against all children inside globeModel
   const intersects = raycaster.intersectObject(globeModel, true);
 
   if (intersects.length > 0) {
     const hitObject = intersects[0].object;
-    console.log("Clicked mesh name:", hitObject.name);
+    // console.log("Raw clicked mesh name:", hitObject.name);
 
-    // Look up data using the mesh name from Blender
-    const islandData = islandDatabase[hitObject.name];
+    // Parent traversal + name cleaning lookup
+    let matchedMesh = null;
+    let islandData = null;
+    let current = hitObject;
 
-    if (islandData) {
-      triggerGlowEffect(hitObject);
-      openCardOverlay(islandData);
+    while (current && current !== scene) {
+      const cleanedName = cleanMeshName(current.name);
+      if (islandDatabase[cleanedName]) {
+        matchedMesh = current;
+        islandData = islandDatabase[cleanedName];
+        break; 
+      }
+      current = current.parent; 
+    }
+
+    focusOnIsland(intersects[0].point, 2.2, 1.8);
+
+    if (islandData && matchedMesh) {
+      // console.log("Matched Island Entry:", islandData.title);
+      triggerGlowEffect(matchedMesh);
+      // focusOnIsland(intersects[0].point, 2.2, 1.8);
+      createFloatingLabel(intersects[0].point, islandData.title);
+      openCardOverlay(islandData, removeFloatingLabel);
+    } else {
+      // console.log("No island entry found in database for:", cleanMeshName(hitObject.name));
     }
   }
 }
 
-// Emissive highlight state
+// --- FLOATING 3D LABEL SYSTEM ---
+let currentLabelGroup = null;
+
+/**
+ * Creates a floating text-only title connected by a thin line to the clicked point.
+ * @param {THREE.Vector3} hitPoint - Surface coordinate clicked
+ * @param {string} titleText - Title of the island
+ */
+function createFloatingLabel(hitPoint, titleText) {
+  removeFloatingLabel();
+
+  currentLabelGroup = new THREE.Group();
+
+  const normalDir = hitPoint.clone().normalize();
+  const floatHeight = 0.22; 
+  const labelPos = hitPoint.clone().add(normalDir.clone().multiplyScalar(floatHeight));
+
+  // 1. Connecting line
+  const lineGeometry = new THREE.BufferGeometry().setFromPoints([hitPoint, labelPos]);
+  const lineMaterial = new THREE.LineBasicMaterial({
+    color: 0xffaa00,
+    transparent: true,
+    opacity: 0.8
+  });
+  const leaderLine = new THREE.Line(lineGeometry, lineMaterial);
+  currentLabelGroup.add(leaderLine);
+
+  // 2. High-Resolution Canvas Texture
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  
+  // INCREASE font size to 64px for sharp text rendering
+  const fontSize = 20; 
+  ctx.font = `Bold ${fontSize}px sans-serif`;
+  const textWidth = ctx.measureText(titleText).width;
+
+  // Scale canvas size proportionally to match high-res text
+  canvas.width = Math.ceil(textWidth + 60);
+  canvas.height = 128;
+
+  // Re-apply font after canvas dimensions change
+  ctx.font = `Bold ${fontSize}px sans-serif`;
+
+  // Draw Title Text
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  
+  // (Optional) Add shadow for contrast over globe
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+  ctx.shadowBlur = 10;
+  
+  ctx.fillText(titleText, canvas.width / 2, canvas.height / 2);
+
+  // 3. Convert canvas to Sprite texture
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter; // Ensures clean downscaling filtering
+  
+  const spriteMaterial = new THREE.SpriteMaterial({
+    map: texture,
+    depthTest: false,
+    transparent: true
+  });
+
+  const sprite = new THREE.Sprite(spriteMaterial);
+  sprite.position.copy(labelPos);
+
+  // 4. Scale down the high-res sprite in 3D space
+  const aspect = canvas.width / canvas.height;
+  const spriteHeight = 0.12; // Controls actual 3D visual size on screen
+  sprite.scale.set(spriteHeight * aspect, spriteHeight, 1);
+
+  currentLabelGroup.add(sprite);
+  scene.add(currentLabelGroup);
+}
+
+/**
+ * Disposes geometry/materials and removes the label group from scene.
+ */
+function removeFloatingLabel() {
+  if (!currentLabelGroup) return;
+
+  scene.remove(currentLabelGroup);
+
+  currentLabelGroup.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      if (child.material.map) child.material.map.dispose();
+      child.material.dispose();
+    }
+  });
+
+  currentLabelGroup = null;
+}
+
+// --- CAMERA FOCUS & ZOOM SYSTEM ---
+let isFocusing = false;
+let focusStartTime = 0;
+let focusDuration = 1.8; 
+
+const qStart = new THREE.Quaternion();
+const qEnd = new THREE.Quaternion();
+let startDistance = 5;
+let targetDistance = 2.2; 
+
+/**
+ * Smoothly rotates the camera around the globe to center and zoom in on a point,
+ * positioning the island slightly above screen center.
+ * @param {THREE.Vector3} hitPoint - Exact 3D point clicked on the surface
+ * @param {number} zoomDist - Final camera distance from center (Default: 2.2)
+ * @param {number} speedDuration - Transition duration in seconds (Default: 1.8)
+ * @param {number} offsetY - How high above center the island should be (0 = dead center, 0.25 = top half)
+ */
+function focusOnIsland(hitPoint, zoomDist = 2.2, speedDuration = 1.8, offsetY = 0.25) {
+  if (!hitPoint) return;
+
+  targetDistance = zoomDist;
+  focusDuration = speedDuration;
+  
+  startDistance = camera.position.length();
+  const startDir = camera.position.clone().normalize();
+  
+  // 1. Get unit vector straight to the hit point
+  const islandDir = hitPoint.clone().normalize();
+
+  // 2. Calculate local "Right" and "Up" vectors relative to the view
+  let worldUp = new THREE.Vector3(0, 1, 0);
+  let localRight = new THREE.Vector3().crossVectors(worldUp, islandDir);
+  
+  // Handle pole edge-case (if double-tapping top/bottom poles)
+  if (localRight.lengthSq() < 0.001) {
+    localRight.crossVectors(new THREE.Vector3(1, 0, 0), islandDir);
+  }
+  localRight.normalize();
+
+  const localUp = new THREE.Vector3().crossVectors(islandDir, localRight).normalize();
+
+  // 3. Subtract localUp by offsetY to move the camera lower than the island
+  const targetDir = islandDir.clone().sub(localUp.clone().multiplyScalar(offsetY)).normalize();
+
+  // 4. Calculate spherical rotation quaternions
+  qStart.setFromUnitVectors(new THREE.Vector3(0, 0, 1), startDir);
+  qEnd.setFromUnitVectors(new THREE.Vector3(0, 0, 1), targetDir);
+
+  focusStartTime = clock.getElapsedTime();
+  isFocusing = true;
+
+  controls.enabled = false;
+}
+
+// --- EMISSIVE HIGHLIGHT EFFECT ---
 let currentlyHighlighted = null;
 let originalEmissiveColor = new THREE.Color(0x000000);
 let originalEmissiveIntensity = 0;
@@ -127,7 +275,6 @@ let originalEmissiveIntensity = 0;
 function triggerGlowEffect(mesh) {
   if (!mesh || !mesh.material) return;
 
-  // 1. Revert previous island if one was highlighted
   if (currentlyHighlighted && currentlyHighlighted.material.emissive) {
     currentlyHighlighted.material.emissive.copy(originalEmissiveColor);
     currentlyHighlighted.material.emissiveIntensity = originalEmissiveIntensity;
@@ -135,23 +282,18 @@ function triggerGlowEffect(mesh) {
 
   currentlyHighlighted = mesh;
 
-  // 2. Clone material so changes don't affect other objects sharing it
   mesh.material = mesh.material.clone();
 
   if (mesh.material.emissive) {
-    // Store original values so we can revert cleanly
     originalEmissiveColor.copy(mesh.material.emissive);
     originalEmissiveIntensity = mesh.material.emissiveIntensity || 0;
 
-    // If original emissive is black, copy its natural base color so it brightens itself
     if (mesh.material.emissive.getHex() === 0x000000 && mesh.material.color) {
       mesh.material.emissive.copy(mesh.material.color);
     }
 
-    // Boost intensity to create a simple, clean highlight
     mesh.material.emissiveIntensity = 0.6;
 
-    // Revert back after 1 second
     setTimeout(() => {
       if (currentlyHighlighted === mesh) {
         mesh.material.emissive.copy(originalEmissiveColor);
@@ -161,52 +303,12 @@ function triggerGlowEffect(mesh) {
   }
 }
 
-//Create or update HTML UI Card Overlay
-function openCardOverlay(data) {
-  let card = document.getElementById('island-card');
-  
-  if (!card) {
-    card = document.createElement('div');
-    card.id = 'island-card';
-    card.style.cssText = `
-      position: absolute;
-      bottom: 30px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(20, 20, 20, 0.85);
-      backdrop-filter: blur(8px);
-      color: #fff;
-      padding: 20px;
-      border-radius: 12px;
-      font-family: sans-serif;
-      box-shadow: 0 10px 25px rgba(0,0,0,0.3);
-      max-width: 320px;
-      width: 90%;
-      z-index: 100;
-      border: 1px solid rgba(255,255,255,0.1);
-    `;
-    document.body.appendChild(card);
-  }
+// --- EVENT LISTENERS ---
 
-  card.innerHTML = `
-    <h2 style="margin:0 0 5px 0; color:#ffaa00;">${data.title}</h2>
-    <span style="font-size:12px; text-transform:uppercase; color:#aaa;">${data.sea}</span>
-    <p style="margin:10px 0 15px 0; font-size:14px; line-height:1.4;">${data.description}</p>
-    <button onclick="document.getElementById('island-card').remove()" style="
-      background:#ffaa00; border:none; color:#000; padding:6px 12px; 
-      border-radius:6px; cursor:pointer; font-weight:bold; width:100%;
-    ">Close</button>
-  `;
-}
-
-// --- EVENT LISTENERS FOR DOUBLE TAP / CLICK ---
-
-// Desktop Double-Click
 renderer.domElement.addEventListener('dblclick', (event) => {
   handleSelect(event.clientX, event.clientY);
 });
 
-// Mobile Double-Tap Helper
 let lastTap = 0;
 renderer.domElement.addEventListener('touchend', (event) => {
   const currentTime = new Date().getTime();
@@ -222,12 +324,34 @@ renderer.domElement.addEventListener('touchend', (event) => {
 function animate() {
   requestAnimationFrame(animate);
 
-  // Get time elapsed since the last frame (in seconds)
   const delta = clock.getDelta();
 
-  // Rotate the globe continuously (0.08 radians/sec ≈ 1 full rotation every ~78 seconds)
-  if (globeModel) {
-    //globeModel.rotation.y += delta * 0.08; 
+  // --- CAMERA FOCUS SMOOTH INTERPOLATION ---
+  if (isFocusing) {
+    const elapsedTime = clock.getElapsedTime() - focusStartTime;
+    let progress = elapsedTime / focusDuration;
+
+    if (progress >= 1) {
+      progress = 1;
+      isFocusing = false;
+      controls.enabled = true; // Re-enable orbit controls when animation ends
+    }
+
+    // Ease-In-Out Cubic transition curve
+    const easeProgress = progress < 0.5
+      ? 4 * progress * progress * progress
+      : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+
+    // Curved spherical rotation around globe
+    const currentQ = qStart.clone().slerp(qEnd, easeProgress);
+    const currentDir = new THREE.Vector3(0, 0, 1).applyQuaternion(currentQ);
+
+    // Linear distance interpolation (Zoom in)
+    const currentDist = THREE.MathUtils.lerp(startDistance, targetDistance, easeProgress);
+
+    // Apply position & direct camera target to center
+    camera.position.copy(currentDir.multiplyScalar(currentDist));
+    controls.target.set(0, 0, 0);
   }
 
   controls.update(); 
