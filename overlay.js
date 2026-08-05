@@ -30,7 +30,7 @@ export function openCardOverlay(data, onClose) {
   card.innerHTML = `
     <!-- Header Row (Title on Left, 'X' on Right) -->
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2px;">
-      <h2 style="margin: 0; color: #ffaa00; font-size: 20px;">${data.title}</h2>
+      <h2 style="margin: 0; color: #ffaa00; font-size: 20px;">${data.name}</h2>
       <button id="close-card-btn" aria-label="Close" style="
         background: transparent;
         border: none;

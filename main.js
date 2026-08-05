@@ -37,6 +37,7 @@ scene.add(fillLight);
 // --- INTERACTION ---
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+controls.enablePan = false;
 controls.maxDistance = 7; 
 controls.minDistance = 1.15; 
 
@@ -58,20 +59,39 @@ loader.load(
   (gltf) => {
     globeModel = gltf.scene; 
     scene.add(globeModel);
-    // console.log('Globe loaded successfully');
 
     if (loaderElement) {
       loaderElement.classList.add('fade-out');
       setTimeout(() => loaderElement.remove(), 600); 
     }
   },
-  (xhr) => {
-    // console.log(`Loading: ${Math.round((xhr.loaded / xhr.total) * 100)}%`);
-  },
+  (xhr) => {},
   (error) => {
-    // console.error('An error happened while loading the model:', error);
+    console.error('An error happened while loading the model:', error);
   }
 );
+
+// --- UNIFIED DESELECT & CLEANUP SYSTEM ---
+/**
+ * Clears active selection: reverts mesh glow, removes 3D label, and closes UI card.
+ */
+function deselectIsland() {
+  // 1. Revert emissive highlight on active island
+  if (currentlyHighlighted && currentlyHighlighted.material && currentlyHighlighted.material.emissive) {
+    currentlyHighlighted.material.emissive.copy(originalEmissiveColor);
+    currentlyHighlighted.material.emissiveIntensity = originalEmissiveIntensity;
+    currentlyHighlighted = null;
+  }
+
+  // 2. Remove 3D floating label & stem line
+  removeFloatingLabel();
+
+  // 3. Remove DOM UI card overlay
+  const card = document.getElementById('island-card');
+  if (card) {
+    card.remove();
+  }
+}
 
 // --- DOUBLE TAP & SELECTION SYSTEM ---
 function handleSelect(clientX, clientY) {
@@ -86,7 +106,6 @@ function handleSelect(clientX, clientY) {
 
   if (intersects.length > 0) {
     const hitObject = intersects[0].object;
-    // console.log("Raw clicked mesh name:", hitObject.name);
 
     // Parent traversal + name cleaning lookup
     let matchedMesh = null;
@@ -103,17 +122,26 @@ function handleSelect(clientX, clientY) {
       current = current.parent; 
     }
 
-    focusOnIsland(intersects[0].point, 2.2, 1.8);
+    focusOnIsland(intersects[0].point, 2.2, 1.8, 0.25);
 
     if (islandData && matchedMesh) {
-      // console.log("Matched Island Entry:", islandData.title);
+      // Clear previous selection states
+      deselectIsland();
+
+      // Apply new selection states
       triggerGlowEffect(matchedMesh);
-      // focusOnIsland(intersects[0].point, 2.2, 1.8);
+      // focusOnIsland(intersects[0].point, 2.2, 1.8, 0.25);
       createFloatingLabel(intersects[0].point, islandData.title);
-      openCardOverlay(islandData, removeFloatingLabel);
+      
+      // Pass deselectIsland as the close callback
+      openCardOverlay(islandData, deselectIsland);
     } else {
-      // console.log("No island entry found in database for:", cleanMeshName(hitObject.name));
+      // Clicked unmapped mesh/ocean -> deselect
+      deselectIsland();
     }
+  } else {
+    // Clicked empty space off the globe -> deselect
+    deselectIsland();
   }
 }
 
@@ -148,24 +176,20 @@ function createFloatingLabel(hitPoint, titleText) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   
-  // INCREASE font size to 64px for sharp text rendering
-  const fontSize = 20; 
+  const fontSize = 25; // High font size for sharp texture rendering
   ctx.font = `Bold ${fontSize}px sans-serif`;
   const textWidth = ctx.measureText(titleText).width;
 
-  // Scale canvas size proportionally to match high-res text
   canvas.width = Math.ceil(textWidth + 60);
   canvas.height = 128;
 
-  // Re-apply font after canvas dimensions change
   ctx.font = `Bold ${fontSize}px sans-serif`;
 
-  // Draw Title Text
+  // Title Text with shadow
   ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   
-  // (Optional) Add shadow for contrast over globe
   ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
   ctx.shadowBlur = 10;
   
@@ -173,7 +197,7 @@ function createFloatingLabel(hitPoint, titleText) {
 
   // 3. Convert canvas to Sprite texture
   const texture = new THREE.CanvasTexture(canvas);
-  texture.minFilter = THREE.LinearFilter; // Ensures clean downscaling filtering
+  texture.minFilter = THREE.LinearFilter;
   
   const spriteMaterial = new THREE.SpriteMaterial({
     map: texture,
@@ -184,9 +208,9 @@ function createFloatingLabel(hitPoint, titleText) {
   const sprite = new THREE.Sprite(spriteMaterial);
   sprite.position.copy(labelPos);
 
-  // 4. Scale down the high-res sprite in 3D space
+  // 4. Scale down sprite in 3D world space
   const aspect = canvas.width / canvas.height;
-  const spriteHeight = 0.12; // Controls actual 3D visual size on screen
+  const spriteHeight = 0.12; 
   sprite.scale.set(spriteHeight * aspect, spriteHeight, 1);
 
   currentLabelGroup.add(sprite);
@@ -239,14 +263,11 @@ function focusOnIsland(hitPoint, zoomDist = 2.2, speedDuration = 1.8, offsetY = 
   startDistance = camera.position.length();
   const startDir = camera.position.clone().normalize();
   
-  // 1. Get unit vector straight to the hit point
   const islandDir = hitPoint.clone().normalize();
 
-  // 2. Calculate local "Right" and "Up" vectors relative to the view
   let worldUp = new THREE.Vector3(0, 1, 0);
   let localRight = new THREE.Vector3().crossVectors(worldUp, islandDir);
   
-  // Handle pole edge-case (if double-tapping top/bottom poles)
   if (localRight.lengthSq() < 0.001) {
     localRight.crossVectors(new THREE.Vector3(1, 0, 0), islandDir);
   }
@@ -254,10 +275,8 @@ function focusOnIsland(hitPoint, zoomDist = 2.2, speedDuration = 1.8, offsetY = 
 
   const localUp = new THREE.Vector3().crossVectors(islandDir, localRight).normalize();
 
-  // 3. Subtract localUp by offsetY to move the camera lower than the island
   const targetDir = islandDir.clone().sub(localUp.clone().multiplyScalar(offsetY)).normalize();
 
-  // 4. Calculate spherical rotation quaternions
   qStart.setFromUnitVectors(new THREE.Vector3(0, 0, 1), startDir);
   qEnd.setFromUnitVectors(new THREE.Vector3(0, 0, 1), targetDir);
 
@@ -267,7 +286,7 @@ function focusOnIsland(hitPoint, zoomDist = 2.2, speedDuration = 1.8, offsetY = 
   controls.enabled = false;
 }
 
-// --- EMISSIVE HIGHLIGHT EFFECT ---
+// --- EMISSIVE HIGHLIGHT EFFECT (PERSISTENT) ---
 let currentlyHighlighted = null;
 let originalEmissiveColor = new THREE.Color(0x000000);
 let originalEmissiveIntensity = 0;
@@ -275,7 +294,8 @@ let originalEmissiveIntensity = 0;
 function triggerGlowEffect(mesh) {
   if (!mesh || !mesh.material) return;
 
-  if (currentlyHighlighted && currentlyHighlighted.material.emissive) {
+  // Revert previous mesh highlight if active
+  if (currentlyHighlighted && currentlyHighlighted.material && currentlyHighlighted.material.emissive) {
     currentlyHighlighted.material.emissive.copy(originalEmissiveColor);
     currentlyHighlighted.material.emissiveIntensity = originalEmissiveIntensity;
   }
@@ -293,30 +313,47 @@ function triggerGlowEffect(mesh) {
     }
 
     mesh.material.emissiveIntensity = 0.6;
-
-    setTimeout(() => {
-      if (currentlyHighlighted === mesh) {
-        mesh.material.emissive.copy(originalEmissiveColor);
-        mesh.material.emissiveIntensity = originalEmissiveIntensity;
-      }
-    }, 1000);
+    // Glow persists continuously until deselectIsland() is called
   }
 }
 
 // --- EVENT LISTENERS ---
 
+// Desktop event listener for double-click selection
 renderer.domElement.addEventListener('dblclick', (event) => {
   handleSelect(event.clientX, event.clientY);
 });
 
+// Mobile event listener for double-tap selection
 let lastTap = 0;
+let touchStartX = 0;
+let touchStartY = 0;
+
+renderer.domElement.addEventListener('touchstart', (event) => {
+  if (event.touches.length === 1) {
+    touchStartX = event.touches[0].clientX;
+    touchStartY = event.touches[0].clientY;
+  }
+});
+
 renderer.domElement.addEventListener('touchend', (event) => {
+  if (event.touches.length > 0) return;
+
+  const touch = event.changedTouches[0];
+  const moveDistance = Math.hypot(
+    touch.clientX - touchStartX, 
+    touch.clientY - touchStartY
+  );
+
+  if (moveDistance > 10) return;
+
   const currentTime = new Date().getTime();
   const tapLength = currentTime - lastTap;
+
   if (tapLength < 300 && tapLength > 0) {
-    const touch = event.changedTouches[0];
     handleSelect(touch.clientX, touch.clientY);
   }
+
   lastTap = currentTime;
 });
 
@@ -334,22 +371,18 @@ function animate() {
     if (progress >= 1) {
       progress = 1;
       isFocusing = false;
-      controls.enabled = true; // Re-enable orbit controls when animation ends
+      controls.enabled = true;
     }
 
-    // Ease-In-Out Cubic transition curve
     const easeProgress = progress < 0.5
       ? 4 * progress * progress * progress
       : 1 - Math.pow(-2 * progress + 2, 3) / 2;
 
-    // Curved spherical rotation around globe
     const currentQ = qStart.clone().slerp(qEnd, easeProgress);
     const currentDir = new THREE.Vector3(0, 0, 1).applyQuaternion(currentQ);
 
-    // Linear distance interpolation (Zoom in)
     const currentDist = THREE.MathUtils.lerp(startDistance, targetDistance, easeProgress);
 
-    // Apply position & direct camera target to center
     camera.position.copy(currentDir.multiplyScalar(currentDist));
     controls.target.set(0, 0, 0);
   }
