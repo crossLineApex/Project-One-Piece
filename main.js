@@ -55,7 +55,7 @@ loader.setDRACOLoader(dracoLoader);
 const loaderElement = document.getElementById('loader');
 
 loader.load(
-  '/one-piece-cmprss-4.glb', 
+  '/one-piece-cmprss.glb', 
   (gltf) => {
     globeModel = gltf.scene; 
     scene.add(globeModel);
